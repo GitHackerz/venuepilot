@@ -1,0 +1,56 @@
+.connection,
+.update {
+  position: fixed;
+  inset-inline: 0;
+  z-index: 140;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-align: center;
+}
+
+.connection {
+  inset-block-start: 0;
+  background: #8a561b;
+}
+
+.update {
+  inset-block-end: 0;
+  padding-block-end: max(8px, env(safe-area-inset-bottom));
+  background: #23221f;
+  border-block-start: 1px solid rgba(238, 233, 222, 0.2);
+}
+
+.update button {
+  min-height: 36px;
+  border: 1px solid #d96141;
+  background: #bd3f24;
+  color: #fff;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.update button:hover {
+  background: #9f321f;
+}
+
+.update button:focus-visible {
+  outline: 3px solid #e9bd79;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .connection,
+  .update {
+    justify-content: space-between;
+    text-align: start;
+  }
+}

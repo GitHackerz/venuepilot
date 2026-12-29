@@ -1,0 +1,578 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PublicationStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum RoomIntensity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum SlotStatus {
+  OPEN
+  RESERVED
+  BLOCKED
+  UNAVAILABLE
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  DECLINED
+  ARCHIVED
+  CANCELLED
+  CHECKED_IN
+  COMPLETED
+  NO_SHOW
+}
+
+enum LocaleCode {
+  fr
+  en
+  ar
+}
+
+enum DeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
+enum MigrationResult {
+  MIGRATED
+  QUARANTINED
+}
+
+model Venue {
+  id                          String   @id @default(uuid()) @db.Uuid
+  slug                        String   @unique
+  name                        String
+  countryCode                 String   @default("TN") @map("country_code") @db.Char(2)
+  city                        String   @default("Tunis")
+  neighborhood                String   @default("Menzah 7")
+  streetAddress               String?  @map("street_address")
+  timezone                    String   @default("Africa/Tunis")
+  phone                       String
+  email                       String?
+  mapUrl                      String   @map("map_url") @db.Text
+  latitude                    Float?
+  longitude                   Float?
+  teamBuildingMinParticipants Int      @default(4) @map("team_building_min_participants") @db.SmallInt
+  teamBuildingMaxParticipants Int      @default(300) @map("team_building_max_participants") @db.SmallInt
+  version                     Int      @default(1)
+  createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  rooms             Room[]
+  priceRules        PriceRule[]
+  teamBuildingLeads TeamBuildingLead[]
+
+  @@map("venues")
+}
+
+model Room {
+  id                  String            @id @default(uuid()) @db.Uuid
+  venueId             String            @map("venue_id") @db.Uuid
+  slug                String            @unique
+  category            String
+  durationMinutes     Int               @map("duration_minutes") @db.SmallInt
+  minPlayers          Int               @map("min_players") @db.SmallInt
+  maxPlayers          Int               @map("max_players") @db.SmallInt
+  intensity           RoomIntensity?
+  successRate         Float?            @map("success_rate")
+  displayOrder        Int               @default(0) @map("display_order")
+  version             Int               @default(1)
+  publicationStatus   PublicationStatus @map("publication_status")
+  operationalGroupKey String?           @map("operational_group_key")
+  sourceCollection    String?           @map("source_collection")
+  sourceId            String?           @unique @map("source_id")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  venue        Venue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  translations RoomTranslation[]
+  media        MediaAsset[]
+  slots        SessionSlot[]
+
+  @@index([publicationStatus])
+  @@index([operationalGroupKey])
+  @@map("rooms")
+}
+
+model RoomTranslation {
+  id               String     @id @default(uuid()) @db.Uuid
+  roomId           String     @map("room_id") @db.Uuid
+  locale           LocaleCode
+  name             String
+  synopsis         String     @db.Text
+  description      String     @db.Text
+  seoDescription   String     @map("seo_description") @db.Text
+  expectations     Json       @default("[]")
+  suitabilityNotes Json       @default("[]") @map("suitability_notes")
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, locale])
+  @@map("room_translations")
+}
+
+model MediaAsset {
+  id          String   @id @default(uuid()) @db.Uuid
+  roomId      String?  @map("room_id") @db.Uuid
+  kind        String   @db.VarChar(16)
+  url         String   @db.Text
+  posterUrl   String?  @map("poster_url") @db.Text
+  alt         Json     @default("{}")
+  width       Int?
+  height      Int?
+  contentHash String?  @map("content_hash")
+  storageKey  String?  @unique @map("storage_key")
+  mimeType    String?  @map("mime_type")
+  fileSize    Int?     @map("file_size")
+  sortOrder   Int      @default(0) @map("sort_order") @db.SmallInt
+  isHero      Boolean  @default(false) @map("is_hero")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  room Room? @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, sortOrder])
+  @@map("media_assets")
+}
+
+model PriceRule {
+  id               String    @id @default(uuid()) @db.Uuid
+  venueId          String    @map("venue_id") @db.Uuid
+  minPlayers       Int       @map("min_players") @db.SmallInt
+  maxPlayers       Int?      @map("max_players") @db.SmallInt
+  unitAmount       Int       @map("unit_amount")
+  currency         String    @default("TND") @db.Char(3)
+  effectiveFrom    DateTime  @map("effective_from") @db.Date
+  effectiveTo      DateTime? @map("effective_to") @db.Date
+  active           Boolean   @default(true)
+  sourceCollection String?   @map("source_collection")
+  sourceId         String?   @unique @map("source_id")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  venue          Venue           @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  priceSnapshots PriceSnapshot[]
+
+  @@unique([venueId, effectiveFrom, minPlayers])
+  @@index([venueId, effectiveFrom, effectiveTo])
+  @@map("price_rules")
+}
+
+model SessionSlot {
+  id                 String     @id @default(uuid()) @db.Uuid
+  roomId             String     @map("room_id") @db.Uuid
+  startsAt           DateTime   @map("starts_at") @db.Timestamptz(6)
+  endsAt             DateTime   @map("ends_at") @db.Timestamptz(6)
+  status             SlotStatus @default(OPEN)
+  blockReason        String?    @map("block_reason")
+  blockedByBookingId String?    @map("blocked_by_booking_id") @db.Uuid
+  sourceCollection   String?    @map("source_collection")
+  sourceId           String?    @unique @map("source_id")
+  version            Int        @default(1)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  room             Room      @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  bookings         Booking[] @relation("BookingSlot")
+  blockedByBooking Booking?  @relation("BookingSiblingBlocks", fields: [blockedByBookingId], references: [id], onDelete: SetNull)
+
+  @@unique([roomId, startsAt])
+  @@index([startsAt, status])
+  @@index([blockedByBookingId])
+  @@map("session_slots")
+}
+
+model Customer {
+  id              String   @id @default(uuid()) @db.Uuid
+  fullName        String   @map("full_name")
+  email           String
+  normalizedEmail String   @map("normalized_email")
+  phone           String
+  normalizedPhone String   @map("normalized_phone")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  bookings   Booking[]
+  staffNotes StaffNote[]
+
+  @@unique([normalizedEmail, normalizedPhone])
+  @@map("customers")
+}
+
+model Booking {
+  id               String        @id @default(uuid()) @db.Uuid
+  publicReference  String        @unique @map("public_reference")
+  slotId           String        @map("slot_id") @db.Uuid
+  customerId       String        @map("customer_id") @db.Uuid
+  contactName      String        @map("contact_name")
+  contactEmail     String        @map("contact_email")
+  contactPhone     String        @map("contact_phone")
+  partySize        Int           @map("party_size") @db.SmallInt
+  locale           LocaleCode
+  status           BookingStatus @default(PENDING)
+  businessDate     DateTime      @map("business_date") @db.Date
+  dailyLimitKey    String?       @unique @map("daily_limit_key")
+  note             String?       @db.Text
+  sourceChannel    String        @default("WEB") @map("source_channel")
+  policyVersion    String        @default("unconfirmed-v1") @map("policy_version")
+  manageTokenHash  String        @map("manage_token_hash")
+  idempotencyKey   String        @unique @map("idempotency_key")
+  sourceCollection String?       @map("source_collection")
+  sourceId         String?       @map("source_id")
+  version          Int           @default(1)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  slot                SessionSlot    @relation("BookingSlot", fields: [slotId], references: [id], onDelete: Restrict)
+  customer            Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  priceSnapshot       PriceSnapshot?
+  events              BookingEvent[]
+  notifications       Notification[]
+  blockedSiblingSlots SessionSlot[]  @relation("BookingSiblingBlocks")
+  staffNotes          StaffNote[]
+
+  @@unique([sourceCollection, sourceId])
+  @@index([status, createdAt])
+  @@index([customerId, businessDate, status])
+  @@map("bookings")
+}
+
+model PriceSnapshot {
+  id           String   @id @default(uuid()) @db.Uuid
+  bookingId    String   @unique @map("booking_id") @db.Uuid
+  priceRuleId  String?  @map("price_rule_id") @db.Uuid
+  unitAmount   Int      @map("unit_amount")
+  totalAmount  Int      @map("total_amount")
+  currency     String   @default("TND") @db.Char(3)
+  ruleSnapshot Json     @map("rule_snapshot")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  booking   Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  priceRule PriceRule? @relation(fields: [priceRuleId], references: [id], onDelete: SetNull)
+
+  @@map("price_snapshots")
+}
+
+model BookingEvent {
+  id         String         @id @default(uuid()) @db.Uuid
+  bookingId  String         @map("booking_id") @db.Uuid
+  fromStatus BookingStatus? @map("from_status")
+  toStatus   BookingStatus  @map("to_status")
+  actorType  String         @map("actor_type")
+  actorId    String?        @map("actor_id") @db.Uuid
+  reason     String?        @db.Text
+  metadata   Json           @default("{}")
+  occurredAt DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, occurredAt])
+  @@map("booking_events")
+}
+
+model TeamBuildingLead {
+  id               String     @id @default(uuid()) @db.Uuid
+  reference        String     @unique
+  company          String
+  contactName      String     @map("contact_name")
+  email            String
+  phone            String?
+  participantCount Int        @map("participant_count") @db.SmallInt
+  preferredDate    DateTime?  @map("preferred_date") @db.Date
+  message          String?    @db.Text
+  locale           LocaleCode
+  status           String     @default("NEW")
+  ownerId          String?    @map("owner_id") @db.Uuid
+  version          Int        @default(1)
+  venueId          String     @map("venue_id") @db.Uuid
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  venue   Venue                     @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  owner   StaffUser?                @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  history TeamBuildingLeadHistory[]
+  notes   StaffNote[]
+
+  @@index([status, createdAt])
+  @@index([ownerId])
+  @@map("team_building_leads")
+}
+
+model Permission {
+  id          String @id @default(uuid()) @db.Uuid
+  key         String @unique
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model Role {
+  id   String @id @default(uuid()) @db.Uuid
+  key  String @unique
+  name String
+
+  permissions RolePermission[]
+  users       StaffUserRole[]
+
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model StaffUser {
+  id             String   @id @default(uuid()) @db.Uuid
+  fullName       String   @map("full_name")
+  email          String   @unique
+  passwordHash   String   @map("password_hash")
+  active         Boolean  @default(true)
+  mfaEnabled     Boolean  @default(false) @map("mfa_enabled")
+  version        Int      @default(1)
+  legacySourceId String?  @unique @map("legacy_source_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  roles                   StaffUserRole[]
+  sessions                StaffSession[]
+  resetTokens             PasswordResetToken[]
+  auditEvents             AuditEvent[]
+  assignedLeads           TeamBuildingLead[]            @relation("LeadOwner")
+  leadHistory             TeamBuildingLeadHistory[]
+  staffNotes              StaffNote[]
+  notificationReceipts    StaffNotificationReceipt[]
+  notificationPreferences StaffNotificationPreference[]
+  pushSubscriptions       StaffPushSubscription[]
+
+  @@map("staff_users")
+}
+
+model StaffUserRole {
+  staffUserId String @map("staff_user_id") @db.Uuid
+  roleId      String @map("role_id") @db.Uuid
+
+  staffUser StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  role      Role      @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([staffUserId, roleId])
+  @@map("staff_user_roles")
+}
+
+model StaffSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  staffUserId String    @map("staff_user_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  lastSeenAt  DateTime  @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  staffUser StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("staff_sessions")
+}
+
+model PasswordResetToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  staffUserId String    @map("staff_user_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  staffUser StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model OutboxEvent {
+  id             String    @id @default(uuid()) @db.Uuid
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id") @db.Uuid
+  type           String
+  payloadVersion Int       @default(1) @map("payload_version") @db.SmallInt
+  payload        Json
+  attempts       Int       @default(0) @db.SmallInt
+  availableAt    DateTime  @default(now()) @map("available_at") @db.Timestamptz(6)
+  processedAt    DateTime? @map("processed_at") @db.Timestamptz(6)
+  lastErrorCode  String?   @map("last_error_code")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  notifications Notification[]
+  staffReceipts StaffNotificationReceipt[]
+
+  @@index([processedAt, availableAt])
+  @@map("outbox_events")
+}
+
+model Notification {
+  id                String         @id @default(uuid()) @db.Uuid
+  bookingId         String?        @map("booking_id") @db.Uuid
+  outboxEventId     String?        @map("outbox_event_id") @db.Uuid
+  channel           String
+  template          String
+  status            DeliveryStatus @default(PENDING)
+  providerMessageId String?        @map("provider_message_id")
+  attempts          Int            @default(0) @db.SmallInt
+  sentAt            DateTime?      @map("sent_at") @db.Timestamptz(6)
+  failedAt          DateTime?      @map("failed_at") @db.Timestamptz(6)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking     Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  outboxEvent OutboxEvent? @relation(fields: [outboxEventId], references: [id], onDelete: SetNull)
+
+  @@unique([outboxEventId, channel])
+  @@index([bookingId, status])
+  @@map("notifications")
+}
+
+model AuditEvent {
+  id            String   @id @default(uuid()) @db.Uuid
+  actorType     String   @map("actor_type")
+  actorId       String?  @map("actor_id") @db.Uuid
+  action        String
+  targetType    String   @map("target_type")
+  targetId      String?  @map("target_id")
+  changeSummary Json     @default("{}") @map("change_summary")
+  requestId     String?  @map("request_id")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  staffActor StaffUser? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_events")
+}
+
+model StaffNote {
+  id         String   @id @default(uuid()) @db.Uuid
+  body       String   @db.Text
+  authorId   String   @map("author_id") @db.Uuid
+  bookingId  String?  @map("booking_id") @db.Uuid
+  customerId String?  @map("customer_id") @db.Uuid
+  leadId     String?  @map("lead_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  author   StaffUser         @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  booking  Booking?          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer Customer?         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead     TeamBuildingLead? @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+  @@index([customerId, createdAt])
+  @@index([leadId, createdAt])
+  @@map("staff_notes")
+}
+
+model TeamBuildingLeadHistory {
+  id         String   @id @default(uuid()) @db.Uuid
+  leadId     String   @map("lead_id") @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  fromStatus String?  @map("from_status")
+  toStatus   String   @map("to_status")
+  metadata   Json     @default("{}")
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  lead  TeamBuildingLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  actor StaffUser        @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([leadId, occurredAt])
+  @@map("team_building_lead_history")
+}
+
+model StaffNotificationReceipt {
+  staffUserId   String    @map("staff_user_id") @db.Uuid
+  outboxEventId String    @map("outbox_event_id") @db.Uuid
+  readAt        DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  staffUser   StaffUser   @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  outboxEvent OutboxEvent @relation(fields: [outboxEventId], references: [id], onDelete: Cascade)
+
+  @@id([staffUserId, outboxEventId])
+  @@index([staffUserId, readAt, createdAt], map: "staff_notification_receipts_staff_user_id_read_at_created_at_id")
+  @@map("staff_notification_receipts")
+}
+
+model StaffNotificationPreference {
+  id          String   @id @default(uuid()) @db.Uuid
+  staffUserId String   @map("staff_user_id") @db.Uuid
+  type        String
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  staffUser StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+
+  @@unique([staffUserId, type])
+  @@map("staff_notification_preferences")
+}
+
+model StaffPushSubscription {
+  id           String    @id @default(uuid()) @db.Uuid
+  staffUserId  String    @map("staff_user_id") @db.Uuid
+  endpoint     String    @db.Text
+  endpointHash String    @unique @map("endpoint_hash")
+  p256dh       String
+  auth         String
+  userAgent    String?   @map("user_agent")
+  active       Boolean   @default(true)
+  lastUsedAt   DateTime? @map("last_used_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  staffUser StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+
+  @@index([staffUserId, active])
+  @@map("staff_push_subscriptions")
+}
+
+model MigrationRecord {
+  id               String          @id @default(uuid()) @db.Uuid
+  migrationVersion String          @map("migration_version")
+  sourceSystem     String          @default("legacy-mongodb") @map("source_system")
+  sourceCollection String          @map("source_collection")
+  sourceId         String          @map("source_id")
+  targetType       String?         @map("target_type")
+  targetId         String?         @map("target_id")
+  result           MigrationResult
+  reasonCode       String?         @map("reason_code")
+  sourceChecksum   String?         @map("source_checksum")
+  metadata         Json            @default("{}")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([migrationVersion, sourceCollection, sourceId])
+  @@map("migration_records")
+}

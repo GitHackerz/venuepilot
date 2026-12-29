@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+coverage
+*.tsbuildinfo
+.biome
+.env*
+!.env.example
+dist
+.cache
+output/playwright
+reports/migration/*
+!reports/migration/.gitkeep
+apps/api/var/media/
+apps/api/var/local-staff-credential-deliveries/
